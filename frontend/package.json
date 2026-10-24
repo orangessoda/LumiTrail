@@ -1,0 +1,25 @@
+{
+  "name": "lumitrail-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit --incremental false -p tsconfig.json && vite build",
+    "test:ui": "node scripts/assert-map-photo-popover.mjs && node scripts/assert-geocoding-scope.mjs && node scripts/assert-ui-redesign.mjs && node scripts/assert-raw-upload-input.mjs && node scripts/assert-upload-feedback.mjs && node scripts/assert-photo-overflow-navigation.mjs && node scripts/assert-photo-wall.mjs && node scripts/assert-mobile-layout.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@types/leaflet": "^1.9.21",
+    "leaflet": "^1.9.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "^5.8.0",
+    "vite": "^7.0.0"
+  }
+}
