@@ -715,6 +715,32 @@ label {
     0 26px 42px rgba(60, 92, 106, 0.36);
 }
 
+.map-place-cluster {
+  display: grid;
+  place-items: center;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  color: #fff;
+  background: var(--color-primary);
+  box-shadow: 0 0 0 7px rgba(200, 90, 109, 0.18), 0 10px 25px rgba(60, 92, 106, 0.3);
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.map-cluster-list {
+  display: grid;
+  gap: 6px;
+  min-width: 150px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.map-cluster-list button {
+  padding: 7px 10px;
+  text-align: left;
+}
+
 .map-pin-core {
   position: absolute;
   z-index: 1;

@@ -1472,28 +1472,86 @@ function PlaceMap({
     const markerLayer = markerLayerRef.current;
     if (!map || !markerLayer) return;
 
-    markerLayer.clearLayers();
     const bounds = L.latLngBounds([]);
     applyMapBounds(map);
+    resolvedPlaces.forEach(({ lat, lng }) => bounds.extend([lat, lng]));
 
-    resolvedPlaces.forEach(({ place, lat, lng }) => {
-      const isSelected = place.id === selectedPlaceId;
-      const marker = L.marker([lat, lng], {
-        icon: createPhotoPinIcon(isSelected),
-        bubblingMouseEvents: false
-      });
-      marker.on("click", () => onSelectPlace(place));
-      marker.bindTooltip(place.name);
-      marker.addTo(markerLayer);
-      bounds.extend([lat, lng]);
-    });
+    const drawMarkers = () => {
+      markerLayer.clearLayers();
+      const groups: { places: ResolvedPlace[]; point: L.Point }[] = [];
+      for (const item of resolvedPlaces) {
+        if (item.place.id === selectedPlaceId) continue;
+        const point = map.project([item.lat, item.lng]);
+        const group = groups.find(({ point: center }) => center.distanceTo(point) < 64);
+        if (group) {
+          group.places.push(item);
+          group.point = L.point(
+            (group.point.x * (group.places.length - 1) + point.x) / group.places.length,
+            (group.point.y * (group.places.length - 1) + point.y) / group.places.length
+          );
+        } else {
+          groups.push({ places: [item], point });
+        }
+      }
 
-    if (preserveViewAfterBlankClickRef.current) {
-      return;
-    }
+      for (const group of groups) {
+        if (group.places.length === 1) {
+          const { place, lat, lng } = group.places[0];
+          const marker = L.marker([lat, lng], { icon: createPhotoPinIcon(), bubblingMouseEvents: false });
+          marker.on("click", () => onSelectPlace(place));
+          marker.bindTooltip(place.name);
+          marker.addTo(markerLayer);
+          continue;
+        }
+        const center = map.unproject(group.point);
+        const marker = L.marker(center, {
+          icon: L.divIcon({
+            className: "map-place-cluster",
+            html: `<span>${group.places.length}</span>`,
+            iconSize: [46, 46],
+            iconAnchor: [23, 23]
+          }),
+          bubblingMouseEvents: false
+        });
+        marker.bindTooltip(`${group.places.length} 个地点，点击查看`);
+        marker.on("click", () => {
+          if (map.getZoom() < map.getMaxZoom()) {
+            map.setView(center, Math.min(map.getMaxZoom(), map.getZoom() + 2));
+            return;
+          }
+          const list = document.createElement("div");
+          list.className = "map-cluster-list";
+          for (const { place } of group.places) {
+            const button = document.createElement("button");
+            button.type = "button";
+            const placeCity = cityById.get(place.city_id);
+            button.textContent = placeCity ? `${placeCity.name} / ${place.name}` : place.name;
+            button.addEventListener("click", () => {
+              marker.closePopup();
+              onSelectPlace(place);
+            });
+            list.append(button);
+          }
+          marker.bindPopup(list).openPopup();
+        });
+        marker.addTo(markerLayer);
+      }
 
-    if (selectedPlaceId) {
-      return;
+      const selected = resolvedPlaces.find(({ place }) => place.id === selectedPlaceId);
+      if (selected) {
+        const marker = L.marker([selected.lat, selected.lng], {
+          icon: createPhotoPinIcon(true), bubblingMouseEvents: false, zIndexOffset: 1000
+        });
+        marker.on("click", () => onSelectPlace(selected.place));
+        marker.bindTooltip(selected.place.name);
+        marker.addTo(markerLayer);
+      }
+    };
+    drawMarkers();
+    map.on("zoomend", drawMarkers);
+
+    if (preserveViewAfterBlankClickRef.current || selectedPlaceId) {
+      return () => { map.off("zoomend", drawMarkers); };
     }
 
     const cityCenterLat = city?.center_lat;
@@ -1505,7 +1563,7 @@ function PlaceMap({
 
     if (cityCenter) {
       map.setView(cityCenter, 11);
-      return;
+      return () => { map.off("zoomend", drawMarkers); };
     }
 
     if (resolvedPlaces.length > 1 && bounds.isValid()) {
@@ -1521,7 +1579,8 @@ function PlaceMap({
         .then((hit) => map.setView([hit.lat, hit.lng], 11))
         .catch(() => undefined);
     }
-  }, [city, fallbackCenter, resolvedPlaces, selectedPlaceId, onSelectPlace]);
+    return () => { map.off("zoomend", drawMarkers); };
+  }, [city, cityById, fallbackCenter, resolvedPlaces, selectedPlaceId, onSelectPlace]);
 
   return (
     <div className="city-map-wrap">
@@ -1655,13 +1714,21 @@ function PhotoWallView({
   const [wallPreviewZoom, setWallPreviewZoom] = useState(1);
   const [wallCityId, setWallCityId] = useState("");
   const [wallPlaceId, setWallPlaceId] = useState("");
+  const [wallOrder, setWallOrder] = useState<"random" | "newest" | "oldest">("random");
   const cityById = useMemo(() => new Map(cities.map((city) => [city.id, city])), [cities]);
   const placeById = useMemo(() => new Map(places.map((place) => [place.id, place])), [places]);
   const wallPlaces = places.filter((place) => !wallCityId || place.city_id === Number(wallCityId));
-  const wallPhotos = useMemo(() => arrangePhotoWallPhotos(photos.filter((photo) =>
-    (!wallCityId || photo.city_id === Number(wallCityId))
-    && (!wallPlaceId || photo.place_id === Number(wallPlaceId))
-  ), shuffleKey), [photos, shuffleKey, wallCityId, wallPlaceId]);
+  const wallPhotos = useMemo(() => {
+    const filtered = photos.filter((photo) =>
+      (!wallCityId || photo.city_id === Number(wallCityId))
+      && (!wallPlaceId || photo.place_id === Number(wallPlaceId))
+    );
+    if (wallOrder === "random") return arrangePhotoWallPhotos(filtered, shuffleKey);
+    return filtered.sort((left, right) => {
+      const dateDifference = left.shot_at.localeCompare(right.shot_at);
+      return (wallOrder === "newest" ? -dateDifference : dateDifference) || right.id - left.id;
+    });
+  }, [photos, shuffleKey, wallCityId, wallPlaceId, wallOrder]);
   const previewPhoto = wallPreviewIndex === null ? null : wallPhotos[wallPreviewIndex] ?? null;
 
   useEffect(() => {
@@ -1732,6 +1799,16 @@ function PhotoWallView({
           }}>
             <option value="">全部地点</option>
             {wallPlaces.map((place) => <option key={place.id} value={place.id}>{wallCityId ? place.name : `${cityById.get(place.city_id)?.name ?? "未知城市"} / ${place.name}`}</option>)}
+          </select>
+        </label>
+        <label>排序
+          <select value={wallOrder} onChange={(event) => {
+            setWallOrder(event.target.value as "random" | "newest" | "oldest");
+            setWallPreviewIndex(null);
+          }}>
+            <option value="random">每次随机</option>
+            <option value="newest">拍摄日期：新到旧</option>
+            <option value="oldest">拍摄日期：旧到新</option>
           </select>
         </label>
       </div>
