@@ -84,7 +84,7 @@ export const api = {
       method: "POST",
       body: formData
     }),
-  async uploadSharedPhoto(file: File, cityId: number, placeId: number, shotAt: string, onProgress: (sent: number) => void): Promise<Photo[]> {
+  async uploadSharedPhoto(file: File, cityId: number, placeId: number, shotAt: string | undefined, onProgress: (sent: number) => void): Promise<Photo[]> {
     const { upload_id } = await request<{ upload_id: string }>("/share/upload/start", {
       method: "POST",
       body: JSON.stringify({ filename: file.name, size: file.size, city_id: cityId, place_id: placeId, shot_at: shotAt })

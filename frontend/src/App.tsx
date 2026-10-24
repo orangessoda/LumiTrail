@@ -1653,9 +1653,15 @@ function PhotoWallView({
 }) {
   const [wallPreviewIndex, setWallPreviewIndex] = useState<number | null>(null);
   const [wallPreviewZoom, setWallPreviewZoom] = useState(1);
+  const [wallCityId, setWallCityId] = useState("");
+  const [wallPlaceId, setWallPlaceId] = useState("");
   const cityById = useMemo(() => new Map(cities.map((city) => [city.id, city])), [cities]);
   const placeById = useMemo(() => new Map(places.map((place) => [place.id, place])), [places]);
-  const wallPhotos = useMemo(() => arrangePhotoWallPhotos(photos, shuffleKey), [photos, shuffleKey]);
+  const wallPlaces = places.filter((place) => !wallCityId || place.city_id === Number(wallCityId));
+  const wallPhotos = useMemo(() => arrangePhotoWallPhotos(photos.filter((photo) =>
+    (!wallCityId || photo.city_id === Number(wallCityId))
+    && (!wallPlaceId || photo.place_id === Number(wallPlaceId))
+  ), shuffleKey), [photos, shuffleKey, wallCityId, wallPlaceId]);
   const previewPhoto = wallPreviewIndex === null ? null : wallPhotos[wallPreviewIndex] ?? null;
 
   useEffect(() => {
@@ -1708,6 +1714,27 @@ function PhotoWallView({
         </div>
         <strong>{isLoading ? "加载中" : `${wallPhotos.length} 张照片`}</strong>
       </header>
+      <div className="photo-wall-filters" aria-label="筛选照片">
+        <label>城市
+          <select value={wallCityId} onChange={(event) => {
+            setWallCityId(event.target.value);
+            setWallPlaceId("");
+            setWallPreviewIndex(null);
+          }}>
+            <option value="">全部城市</option>
+            {cities.map((city) => <option key={city.id} value={city.id}>{city.province ? `${city.province} / ${city.name}` : city.name}</option>)}
+          </select>
+        </label>
+        <label>地点
+          <select value={wallPlaceId} onChange={(event) => {
+            setWallPlaceId(event.target.value);
+            setWallPreviewIndex(null);
+          }}>
+            <option value="">全部地点</option>
+            {wallPlaces.map((place) => <option key={place.id} value={place.id}>{wallCityId ? place.name : `${cityById.get(place.city_id)?.name ?? "未知城市"} / ${place.name}`}</option>)}
+          </select>
+        </label>
+      </div>
 
       {wallPhotos.length > 0 ? (
         <div className="photo-wall-grid" aria-label="全部照片">
@@ -1726,7 +1753,7 @@ function PhotoWallView({
           ))}
         </div>
       ) : (
-        <p className="photo-wall-empty">{isLoading ? "正在整理照片..." : "还没有照片"}</p>
+        <p className="photo-wall-empty">{isLoading ? "正在整理照片..." : wallCityId || wallPlaceId ? "这里还没有照片" : "还没有照片"}</p>
       )}
 
       {previewPhoto && (
@@ -1885,6 +1912,11 @@ function ShareView() {
   return (
     <section className="share-panel">
       <h2>分享觅光</h2>
+      <div className="backup-panel">
+        <strong>本机完整备份</strong>
+        <p>下载数据库、原图和网页预览图。请将备份文件保存在安全的位置。</p>
+        <a className="backup-download" href="/api/backups/export">下载完整备份</a>
+      </div>
       <p>访客只能浏览预览图，不能使用下载和修改功能。共创者可以添加内容，并管理自己创建的地点和照片。</p>
       <p>分享期间，请保持电脑和觅光运行。停止分享会立即使访问码与已登录的访客失效。</p>
       {message && <p className="notice error" role="alert">{message}</p>}
@@ -2153,7 +2185,8 @@ function UploadForm({
 
     form.append("city_id", cityId);
     form.append("place_id", placeId);
-    form.append("shot_at", String(source.get("shot_at")));
+    const shotAt = String(source.get("shot_at") || "");
+    if (shotAt) form.append("shot_at", shotAt);
 
     setIsUploading(true);
     setUploadFeedback({
@@ -2167,7 +2200,7 @@ function UploadForm({
       if (viewerRole === "collaborator") {
         for (const [index, file] of selectedFiles.entries()) {
           setUploadFeedback({ type: "working", title: `正在上传 ${index + 1}/${selectedFiles.length}`, detail: file.name });
-          const next = await api.uploadSharedPhoto(file, Number(cityId), Number(placeId), String(source.get("shot_at")), (sent) => {
+          const next = await api.uploadSharedPhoto(file, Number(cityId), Number(placeId), shotAt || undefined, (sent) => {
             setUploadFeedback({ type: "working", title: `正在上传 ${index + 1}/${selectedFiles.length}`, detail: `${file.name} · ${Math.round(sent / file.size * 100)}%` });
           });
           uploaded = [...uploaded, ...next];
@@ -2243,7 +2276,8 @@ function UploadForm({
       </label>
       <label>
         拍摄日期
-        <input name="shot_at" type="date" disabled={isUploading} required />
+        <input name="shot_at" type="date" disabled={isUploading} />
+        <small>留空时读取每张照片的拍摄日期；无法读取时请填写统一日期。</small>
       </label>
       <label>
         照片

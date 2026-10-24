@@ -90,30 +90,26 @@ async def upload_photos(
     city = get_upload_city(db, city_id)
     place = get_upload_place(db, city, place_id)
 
-    file_payloads: list[tuple[UploadFile, bytes]] = []
-    exif_shot_at = None
+    file_payloads: list[tuple[UploadFile, bytes, datetime]] = []
+    selected_shot_at = datetime.combine(shot_at, time.min) if shot_at else None
     for upload in files:
         image_bytes = await upload.read()
         if not image_bytes:
             raise HTTPException(status_code=400, detail="Uploaded file is empty")
-        file_payloads.append((upload, image_bytes))
-        if exif_shot_at is None:
-            exif_shot_at = extract_exif_taken_at(image_bytes)
-
-    batch_shot_at = datetime.combine(shot_at, time.min) if shot_at else exif_shot_at
-    if batch_shot_at is None:
-        raise HTTPException(
-            status_code=400,
-            detail="请选择拍摄日期",
-        )
+        photo_shot_at = selected_shot_at or extract_exif_taken_at(image_bytes, upload.filename or "")
+        if photo_shot_at is None:
+            raise HTTPException(status_code=400, detail=f"{upload.filename or '照片'}没有可读取的拍摄日期，请填写拍摄日期")
+        file_payloads.append((upload, image_bytes, photo_shot_at))
 
     created: list[Photo] = []
+    saved_paths: list[Path] = []
     try:
         next_sort_order = (
             db.scalar(select(func.max(Photo.sort_order)).where(Photo.place_id == place.id)) or 0
         ) + 1
-        for upload, image_bytes in file_payloads:
+        for upload, image_bytes, photo_shot_at in file_payloads:
             variants = save_photo_variants(image_bytes, upload.filename or "photo.jpg")
+            saved_paths.extend(Path(str(variants[key])) for key in ("original_path", "medium_path", "thumb_path"))
             photo = Photo(
                 city_id=city.id,
                 place_id=place.id,
@@ -122,7 +118,7 @@ async def upload_photos(
                 thumb_path=str(variants["thumb_path"]),
                 filename=upload.filename or "photo.jpg",
                 description=description,
-                shot_at=batch_shot_at,
+                shot_at=photo_shot_at,
                 width=int(variants["width"]),
                 height=int(variants["height"]),
                 file_size=int(variants["file_size"]),
@@ -133,15 +129,24 @@ async def upload_photos(
             created.append(photo)
             next_sort_order += 1
 
-        if place.first_shot_at is None or batch_shot_at < place.first_shot_at:
-            place.first_shot_at = batch_shot_at
-        if place.last_shot_at is None or batch_shot_at > place.last_shot_at:
-            place.last_shot_at = batch_shot_at
+        earliest_shot_at = min(item[2] for item in file_payloads)
+        latest_shot_at = max(item[2] for item in file_payloads)
+        if place.first_shot_at is None or earliest_shot_at < place.first_shot_at:
+            place.first_shot_at = earliest_shot_at
+        if place.last_shot_at is None or latest_shot_at > place.last_shot_at:
+            place.last_shot_at = latest_shot_at
 
         db.commit()
     except ImageProcessingError as exc:
         db.rollback()
+        for path in saved_paths:
+            path.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception:
+        db.rollback()
+        for path in saved_paths:
+            path.unlink(missing_ok=True)
+        raise
 
     for photo in created:
         db.refresh(photo)

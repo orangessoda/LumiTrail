@@ -2,7 +2,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from sqlalchemy import inspect, text
 
-from app.api import cities, geocoding, photos, places, sharing
+from app.api import backups, cities, geocoding, photos, places, sharing
 from app.core.config import get_settings
 from app.db.session import engine
 from app.models import Base
@@ -91,6 +91,7 @@ app.include_router(cities.router, prefix="/api")
 app.include_router(geocoding.router, prefix="/api")
 app.include_router(places.router, prefix="/api")
 app.include_router(photos.router, prefix="/api")
+app.include_router(backups.router, prefix="/api")
 app.include_router(sharing.router, prefix="/api")
 
 @app.get("/media/{kind}/{filename}")

@@ -79,7 +79,7 @@ class UploadStart(BaseModel):
     size: int
     city_id: int
     place_id: int
-    shot_at: str
+    shot_at: str | None = None
 
 
 def collaborator(request: Request) -> ShareInvite:
@@ -167,13 +167,17 @@ async def finish_upload(upload_id: str, request: Request) -> Response:
             async with httpx.AsyncClient(timeout=180) as client:
                 upstream = await client.post(
                     f"{BACKEND_URL}/api/photos/upload",
-                    data={"city_id": item["city_id"], "place_id": item["place_id"], "shot_at": item["shot_at"]},
+                    data={
+                        "city_id": item["city_id"],
+                        "place_id": item["place_id"],
+                        **({"shot_at": item["shot_at"]} if item["shot_at"] else {}),
+                    },
                     files={"files": (item["filename"], source, "application/octet-stream")},
                     headers={"X-LumiTrail-Invite": str(invite.id)},
                 )
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=502, detail="本机照片服务暂时不可用，请重试") from exc
-    if upstream.is_success:
+    if upstream.is_success or 400 <= upstream.status_code < 500:
         item["path"].unlink(missing_ok=True)
         pending_uploads.pop(upload_id, None)
     return Response(upstream.content, status_code=upstream.status_code, media_type="application/json")

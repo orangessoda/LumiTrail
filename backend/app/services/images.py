@@ -25,7 +25,14 @@ def ensure_storage_dirs() -> None:
         path.mkdir(parents=True, exist_ok=True)
 
 
-def extract_exif_taken_at(image_bytes: bytes) -> datetime | None:
+def extract_exif_taken_at(image_bytes: bytes, filename: str = "") -> datetime | None:
+    if Path(filename).suffix.lower() in HEIF_IMAGE_SUFFIXES:
+        try:
+            from pillow_heif import register_heif_opener
+
+            register_heif_opener()
+        except ImportError:
+            return None
     try:
         with Image.open(BytesIO(image_bytes)) as image:
             exif = image.getexif()
@@ -118,9 +125,8 @@ def save_photo_variants(image_bytes: bytes, original_filename: str) -> dict[str,
     medium_path = settings.medium_dir / medium_name
     thumb_path = settings.thumbs_dir / thumb_name
 
-    original_path.write_bytes(image_bytes)
-
     try:
+        original_path.write_bytes(image_bytes)
         if is_raw:
             image = render_raw_preview(image_bytes)
             width, height = save_webp_previews(image, medium_path, thumb_path)
@@ -140,6 +146,11 @@ def save_photo_variants(image_bytes: bytes, original_filename: str) -> dict[str,
         medium_path.unlink(missing_ok=True)
         thumb_path.unlink(missing_ok=True)
         raise ImageProcessingError("Uploaded file is not a supported image") from exc
+    except Exception:
+        original_path.unlink(missing_ok=True)
+        medium_path.unlink(missing_ok=True)
+        thumb_path.unlink(missing_ok=True)
+        raise
 
     return {
         "original_path": str(original_path),
